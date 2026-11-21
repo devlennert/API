@@ -2,10 +2,9 @@
 // Expliciete types (": string") zodat TypeScript niet klaagt als je een waarde invult.
 
 /** Volledige URL van je website API, bv. "https://jouwdomein.com/api/servers/sync". Leeg = sync staat uit. */
-export const WEBSITE_API_URL: string = "";
-
+export const WEBSITE_API_URL: string = "http://localhost:3000/api/servers/sync";
 /** Geheime sleutel die de website controleert (header "x-api-key"). Gebruik een lange willekeurige string. */
-export const WEBSITE_API_KEY: string = "";
+export const WEBSITE_API_KEY: string = "LENNERTDEVAPPLICATIONEH993024";
 
 /** Hoe vaak de leader-server de lijst naar de website stuurt. */
 export const SYNC_INTERVAL_SECONDS: number = 15;
