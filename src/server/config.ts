@@ -1,0 +1,14 @@
+// Alleen op de server (ServerScriptService): wordt nooit naar clients gerepliceerd.
+// Expliciete types (": string") zodat TypeScript niet klaagt als je een waarde invult.
+
+/** Volledige URL van je website API, bv. "https://jouwdomein.com/api/servers/sync". Leeg = sync staat uit. */
+export const WEBSITE_API_URL: string = "";
+
+/** Geheime sleutel die de website controleert (header "x-api-key"). Gebruik een lange willekeurige string. */
+export const WEBSITE_API_KEY: string = "";
+
+/** Hoe vaak de leader-server de lijst naar de website stuurt. */
+export const SYNC_INTERVAL_SECONDS: number = 15;
+
+/** Ook vanuit Studio naar de website sturen (handig om te testen, zet op false voor productie). */
+export const SYNC_IN_STUDIO: boolean = true;

@@ -13,6 +13,8 @@ const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
 const MarketplaceService = game.GetService("MarketplaceService");
 const TeleportService = game.GetService("TeleportService");
+const RunService = game.GetService("RunService");
+const HttpService = game.GetService("HttpService");
 
 // ---------- Remotes ----------
 
@@ -170,7 +172,20 @@ function createServerIfNeeded(player: Player, ownershipKnown: boolean): boolean 
 		warn(`[PrivateServers] ReserveServer mislukt: ${reservedResult}`);
 		return false;
 	}
-	const { accessCode, privateServerId } = reservedResult as { accessCode: string; privateServerId: string };
+	const reservedData = reservedResult as { accessCode: string; privateServerId: string };
+	const accessCode = reservedData.accessCode;
+	let privateServerId = reservedData.privateServerId;
+
+	// In Studio geeft ReserveServer geen echt privateServerId terug (lege sleutel = MemoryStore fout).
+	if (privateServerId === undefined || privateServerId === "") {
+		if (RunService.IsStudio()) {
+			privateServerId = `studio-${HttpService.GenerateGUID(false)}`;
+			warn("[PrivateServers] Studio: nep server-id gebruikt zodat je de UI kunt testen. Teleporten werkt alleen in de echte game.");
+		} else {
+			warn("[PrivateServers] ReserveServer gaf geen privateServerId terug, server niet opgeslagen");
+			return false;
+		}
+	}
 
 	const ownerName = player.Name;
 	const saved = store.saveServer({
@@ -190,7 +205,6 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 		changedRemote.FireClient(player);
 		return;
 	}
-	
 
 	const owned = store.getOwnedIds(player.UserId);
 	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
@@ -228,6 +242,8 @@ function startHeartbeat() {
 
 	game.BindToClose(() => store.removeOnline(id));
 
+	const startedAt = os.time();
+
 	task.spawn(() => {
 		let record = store.getServer(id);
 		let lastRefresh = os.clock();
@@ -243,6 +259,7 @@ function startHeartbeat() {
 					ownerName: record?.ownerName ?? "unknown",
 					players: count,
 					maxPlayers: Players.MaxPlayers,
+					startedAt,
 					updatedAt: os.time(),
 				});
 			} else {
@@ -267,7 +284,7 @@ export function startPrivateServerService() {
 	const touch = (player: Player) =>
 		task.spawn(() => {
 			store.touchPlayer(player.UserId);
-            ensureServer(player, false);
+			if (PRIVATE_SERVER_GAMEPASS_ID !== 0) ensureServer(player, false);
 		});
 	Players.PlayerAdded.Connect(touch);
 	for (const player of Players.GetPlayers()) touch(player);

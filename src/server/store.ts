@@ -3,6 +3,7 @@
 //  "PrivateServers"  serverId (= PrivateServerId)  -> ServerRecord   (45 dagen TTL, wordt ververst)
 //  "PlayerServers"   "player:<userId>"             -> string[]       (serverIds van de eigenaar)
 //  "OnlineServers"   serverId                      -> OnlineEntry    (45 sec TTL, heartbeat elke 15 sec)
+//  "Coordination"    "web-sync-leader"             -> LeaderLease    (30 sec TTL, bepaalt welke server naar de website pusht)
 
 const MemoryStoreService = game.GetService("MemoryStoreService");
 
@@ -26,6 +27,7 @@ export interface OnlineEntry {
 	ownerName: string;
 	players: number;
 	maxPlayers: number;
+	startedAt: number; // os.time() waarop de server opstartte (voor "Server Startup" op de website)
 	updatedAt: number;
 }
 
@@ -33,6 +35,7 @@ export interface OnlineEntry {
 const serversMap = MemoryStoreService.GetHashMap("PrivateServers");
 const playersMap = MemoryStoreService.GetHashMap("PlayerServers");
 const onlineMap = MemoryStoreService.GetHashMap("OnlineServers");
+const coordMap = MemoryStoreService.GetHashMap("Coordination");
 
 interface PageItem {
 	key: string;
@@ -121,4 +124,49 @@ export function listOnline(): OnlineEntry[] | undefined {
 		return out;
 	});
 	return r.ok ? r.value : undefined;
+}
+
+// ---------- Website sync: leader lease ----------
+// Alleen de server die de "lease" heeft stuurt de online lijst naar de website.
+// Zo doen we maximaal 1 HTTP request per interval, ongeacht hoeveel servers er draaien.
+
+interface LeaderLease {
+	jobId: string;
+	until: number;
+}
+
+const LEADER_KEY = "web-sync-leader";
+const LEADER_LEASE_SECONDS = 30;
+
+/** true = deze server is (of wordt nu) de leader en mag naar de website pushen */
+export function tryAcquireLeader(jobId: string): boolean {
+	const r = attempt(
+		() =>
+			coordMap.UpdateAsync(
+				LEADER_KEY,
+				(old: LeaderLease | undefined) => {
+					const now = os.time();
+					if (old === undefined || old.jobId === jobId || old.until <= now) {
+						return { jobId, until: now + LEADER_LEASE_SECONDS } as LeaderLease;
+					}
+					return undefined; // iemand anders is leader: niets wijzigen
+				},
+				LEADER_LEASE_SECONDS,
+			) as LeaderLease | undefined,
+	);
+	return r.ok && r.value !== undefined && r.value.jobId === jobId;
+}
+
+/** Lease vrijgeven bij afsluiten zodat een andere server meteen kan overnemen */
+export function releaseLeader(jobId: string) {
+	attempt(() =>
+		coordMap.UpdateAsync(
+			LEADER_KEY,
+			(old: LeaderLease | undefined) => {
+				if (old !== undefined && old.jobId === jobId) return { jobId, until: 0 } as LeaderLease;
+				return undefined;
+			},
+			LEADER_LEASE_SECONDS,
+		),
+	);
 }
