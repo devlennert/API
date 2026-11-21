@@ -9,6 +9,7 @@ const MAX_SERVERS_PER_PUSH = 200;
 // JobId is leeg in Studio
 const jobId = game.JobId !== "" ? game.JobId : "studio";
 
+let lastCount = -1;
 let lastWarn = -math.huge;
 function warnThrottled(message: string) {
 	if (os.clock() - lastWarn < 60) return;
@@ -58,13 +59,25 @@ function push() {
 		return;
 	}
 	if (!response.Success) {
-		warnThrottled(`Website antwoordde ${response.StatusCode} ${response.StatusMessage}`);
+		warnThrottled(`Website antwoordde ${response.StatusCode} ${response.StatusMessage}. Klopt WEBSITE_API_KEY met API_KEY in .env?`);
+		return;
+	}
+	if (servers.size() !== lastCount) {
+		lastCount = servers.size();
+		print(`[WebSync] ${lastCount} online server(s) naar de website gestuurd`);
 	}
 }
 
 export function startWebSync() {
-	if (WEBSITE_API_URL === "") return; // nog niet ingesteld: sync staat uit
-	if (RunService.IsStudio() && !SYNC_IN_STUDIO) return;
+	if (WEBSITE_API_URL === "") {
+		print("[WebSync] uit: WEBSITE_API_URL in src/server/config.ts is leeg");
+		return;
+	}
+	if (RunService.IsStudio() && !SYNC_IN_STUDIO) {
+		print("[WebSync] uit: SYNC_IN_STUDIO staat op false");
+		return;
+	}
+	print(`[WebSync] actief, stuurt elke ${SYNC_INTERVAL_SECONDS}s naar ${WEBSITE_API_URL}`);
 
 	game.BindToClose(() => store.releaseLeader(jobId));
 

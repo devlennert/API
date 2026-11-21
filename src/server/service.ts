@@ -7,6 +7,7 @@ import {
 	REMOTES_FOLDER,
 	Remotes,
 } from "shared/module";
+import { STUDIO_SIMULATE_ONLINE } from "./config";
 import * as store from "./store";
 
 const Players = game.GetService("Players");
@@ -205,6 +206,11 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 		changedRemote.FireClient(player);
 		return;
 	}
+	if (PRIVATE_SERVER_GAMEPASS_ID === 0) {
+		warn("[PrivateServers] PRIVATE_SERVER_GAMEPASS_ID staat nog op 0: zet je Game Pass ID in shared/module.ts");
+		changedRemote.FireClient(player);
+		return;
+	}
 
 	const owned = store.getOwnedIds(player.UserId);
 	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
@@ -276,8 +282,38 @@ function startHeartbeat() {
 	});
 }
 
+function startStudioSimulation() {
+	if (!RunService.IsStudio() || !STUDIO_SIMULATE_ONLINE) return;
+	warn("[PrivateServers] Studio-simulatie aan: servers van spelers in deze sessie tellen als online.");
+
+	const startedAt = os.time();
+	task.spawn(() => {
+		while (true) {
+			const players = Players.GetPlayers();
+			for (const player of players) {
+				for (const id of store.getOwnedIds(player.UserId) ?? []) {
+					const record = store.getServer(id);
+					if (record === undefined) continue;
+					store.publishOnline({
+						id,
+						name: record.name,
+						ownerUserId: record.ownerUserId,
+						ownerName: record.ownerName,
+						players: players.size(),
+						maxPlayers: Players.MaxPlayers,
+						startedAt,
+						updatedAt: os.time(),
+					});
+				}
+			}
+			task.wait(15);
+		}
+	});
+}
+
 export function startPrivateServerService() {
 	startHeartbeat();
+	startStudioSimulation();
 
 	// Eigenaren die joinen verversen de TTL van hun servers
 	// Ook: heeft de speler de Game Pass maar nog geen server (bv. eerdere fout)? Dan alsnog aanmaken.
