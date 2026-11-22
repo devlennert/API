@@ -206,11 +206,7 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 		changedRemote.FireClient(player);
 		return;
 	}
-	if (PRIVATE_SERVER_GAMEPASS_ID === 0) {
-		warn("[PrivateServers] PRIVATE_SERVER_GAMEPASS_ID staat nog op 0: zet je Game Pass ID in shared/module.ts");
-		changedRemote.FireClient(player);
-		return;
-	}
+	
 
 	const owned = store.getOwnedIds(player.UserId);
 	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
@@ -240,6 +236,15 @@ MarketplaceService.PromptGamePassPurchaseFinished.Connect((player, gamePassId, w
 	changedRemote.FireClient(player);
 });
 
+const announced = new Set<string>();
+function publish(entry: store.OnlineEntry) {
+	const ok = store.publishOnline(entry);
+	if (ok && !announced.has(entry.id)) {
+		announced.add(entry.id);
+		print(`[PrivateServers] online gemeld: ${entry.name} (${entry.players} speler(s))`);
+	}
+}
+
 // ---------- Heartbeat: deze server in de "Online servers" lijst zetten ----------
 
 function startHeartbeat() {
@@ -258,7 +263,7 @@ function startHeartbeat() {
 
 			const count = Players.GetPlayers().size();
 			if (count > 0) {
-				store.publishOnline({
+				publish({
 					id,
 					name: record?.name ?? "Private Server",
 					ownerUserId: record?.ownerUserId ?? 0,
@@ -294,7 +299,7 @@ function startStudioSimulation() {
 				for (const id of store.getOwnedIds(player.UserId) ?? []) {
 					const record = store.getServer(id);
 					if (record === undefined) continue;
-					store.publishOnline({
+					publish({
 						id,
 						name: record.name,
 						ownerUserId: record.ownerUserId,
@@ -320,7 +325,7 @@ export function startPrivateServerService() {
 	const touch = (player: Player) =>
 		task.spawn(() => {
 			store.touchPlayer(player.UserId);
-			if (PRIVATE_SERVER_GAMEPASS_ID !== 0) ensureServer(player, false);
+			ensureServer(player, false);
 		});
 	Players.PlayerAdded.Connect(touch);
 	for (const player of Players.GetPlayers()) touch(player);

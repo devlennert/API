@@ -4,7 +4,7 @@ import { SYNC_INTERVAL_SECONDS, SYNC_IN_STUDIO, WEBSITE_API_KEY, WEBSITE_API_URL
 const HttpService = game.GetService("HttpService");
 const RunService = game.GetService("RunService");
 
-const MAX_SERVERS_PER_PUSH = 200;
+const MAX_SERVERS_PER_PUSH = 1000;
 
 // JobId is leeg in Studio
 const jobId = game.JobId !== "" ? game.JobId : "studio";
@@ -55,11 +55,22 @@ function push() {
 	);
 
 	if (!ok) {
-		warnThrottled(`Request mislukt: ${response}. Staat "Allow HTTP Requests" aan in Game Settings -> Security?`);
+		warnThrottled(
+			`Request mislukt: ${response}. Controleer: (1) "Allow HTTP Requests" aan, (2) draait de website, (3) localhost werkt vaak NIET vanuit Roblox: gebruik een publieke https URL (bv. een Cloudflare tunnel).`,
+		);
 		return;
 	}
 	if (!response.Success) {
-		warnThrottled(`Website antwoordde ${response.StatusCode} ${response.StatusMessage}. Klopt WEBSITE_API_KEY met API_KEY in .env?`);
+		const code = response.StatusCode;
+		const hint =
+			code === 404
+				? "De URL klopt niet: WEBSITE_API_URL moet eindigen op /api/servers/sync"
+				: code === 401
+					? "De sleutel klopt niet: WEBSITE_API_KEY moet gelijk zijn aan API_KEY op de website"
+					: code === 500
+						? "De website zelf geeft een fout: kijk in de logs van je hosting (Vercel -> Logs)"
+						: "Zie de statuscode hierboven";
+		warnThrottled(`Website antwoordde ${code} ${response.StatusMessage}. ${hint}`);
 		return;
 	}
 	if (servers.size() !== lastCount) {
@@ -78,13 +89,30 @@ export function startWebSync() {
 		return;
 	}
 	print(`[WebSync] actief, stuurt elke ${SYNC_INTERVAL_SECONDS}s naar ${WEBSITE_API_URL}`);
+	if (WEBSITE_API_URL.find("/api/servers/sync", 1, true)[0] === undefined) {
+		warn("[WebSync] WEBSITE_API_URL moet eindigen op /api/servers/sync, bv. https://jouwsite.vercel.app/api/servers/sync");
+	}
+	const lower = WEBSITE_API_URL.lower();
+	if (lower.find("localhost", 1, true)[0] !== undefined || lower.find("127.0.0.1", 1, true)[0] !== undefined) {
+		warn("[WebSync] Let op: localhost wordt door Roblox vaak geweigerd en werkt nooit in de echte game. Gebruik een publieke https URL.");
+	}
 
 	game.BindToClose(() => store.releaseLeader(jobId));
 
+	let wasLeader: boolean | undefined;
 	task.spawn(() => {
 		while (true) {
 			// Alleen de leader (1 server tegelijk) pusht
-			if (store.tryAcquireLeader(jobId)) push();
+			const isLeader = store.tryAcquireLeader(jobId);
+			if (isLeader !== wasLeader) {
+				wasLeader = isLeader;
+				print(
+					isLeader
+						? "[WebSync] deze server is de leader en stuurt naar de website"
+						: "[WebSync] GEEN leader (een andere server of een fout): deze server stuurt niets",
+				);
+			}
+			if (isLeader) push();
 			task.wait(SYNC_INTERVAL_SECONDS);
 		}
 	});

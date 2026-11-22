@@ -2,13 +2,12 @@
 //
 //  "PrivateServers"  serverId (= PrivateServerId)  -> ServerRecord   (45 dagen TTL, wordt ververst)
 //  "PlayerServers"   "player:<userId>"             -> string[]       (serverIds van de eigenaar)
-//  "OnlineServers"   serverId                      -> OnlineEntry    (45 sec TTL, heartbeat elke 15 sec)
+//  "OnlineServers"   "bucket:0".."bucket:15"      -> { [serverId]: OnlineEntry }   (16 vaste keys, heartbeat elke 15 sec)
 //  "Coordination"    "web-sync-leader"             -> LeaderLease    (30 sec TTL, bepaalt welke server naar de website pusht)
 
 const MemoryStoreService = game.GetService("MemoryStoreService");
 
 const MAX_TTL = 3888000; // 45 dagen = maximum van MemoryStore
-const ONLINE_TTL = 45;
 const ONLINE_MAX_AGE = 60;
 
 export interface ServerRecord {
@@ -36,11 +35,6 @@ const serversMap = MemoryStoreService.GetHashMap("PrivateServers");
 const playersMap = MemoryStoreService.GetHashMap("PlayerServers");
 const onlineMap = MemoryStoreService.GetHashMap("OnlineServers");
 const coordMap = MemoryStoreService.GetHashMap("Coordination");
-
-interface PageItem {
-	key: string;
-	value: unknown;
-}
 
 export type Result<T> = { ok: true; value: T } | { ok: false };
 
@@ -100,30 +94,73 @@ export function touchPlayer(userId: number) {
 }
 
 // ---------- Online servers ----------
+// Waarom "buckets" en geen 1 key per server + ListItemsAsync?
+// Een HashMap verdeelt zijn keys zelf over partities en ListItemsAsync geeft die pagina voor pagina terug
+// (ook lege pagina's). Dat gaf een lijst die soms wel en soms niet compleet was. Met 4 vaste keys lezen we
+// altijd precies dezelfde plekken met GetAsync: voorspelbaar, en maar 16 requests per keer.
 
-export function publishOnline(entry: OnlineEntry) {
-	attempt(() => onlineMap.SetAsync(entry.id, entry, ONLINE_TTL));
+const BUCKET_COUNT = 16;
+const BUCKET_TTL = 120;
+type Bucket = Record<string, OnlineEntry>;
+
+function bucketKey(serverId: string): string {
+	let hash = 0;
+	for (let i = 1; i <= serverId.size(); i++) {
+		hash = (hash * 31 + serverId.byte(i)[0]) % 1000003;
+	}
+	return `bucket:${hash % BUCKET_COUNT}`;
+}
+
+export function publishOnline(entry: OnlineEntry): boolean {
+	return attempt(() =>
+		onlineMap.UpdateAsync(
+			bucketKey(entry.id),
+			(old: Bucket | undefined) => {
+				const bucket: Bucket = old ?? {};
+				const now = os.time();
+				// Servers die niet meer melden (gecrasht) opruimen
+				for (const [id, other] of pairs(bucket)) {
+					if (now - other.updatedAt > ONLINE_MAX_AGE * 2) delete bucket[id];
+				}
+				bucket[entry.id] = entry;
+				return bucket;
+			},
+			BUCKET_TTL,
+		),
+	).ok;
 }
 
 export function removeOnline(id: string) {
-	attempt(() => onlineMap.RemoveAsync(id));
+	attempt(() =>
+		onlineMap.UpdateAsync(
+			bucketKey(id),
+			(old: Bucket | undefined) => {
+				if (old === undefined) return undefined;
+				delete old[id];
+				return old;
+			},
+			BUCKET_TTL,
+		),
+	);
 }
 
+/** undefined = MemoryStore fout (dan niets pushen, zodat we de lijst niet per ongeluk legen) */
 export function listOnline(): OnlineEntry[] | undefined {
-	const r = attempt(() => {
-		const out: OnlineEntry[] = [];
-		const pages = onlineMap.ListItemsAsync(200);
-		for (let page = 0; page < 5; page++) {
-			for (const item of pages.GetCurrentPage() as PageItem[]) {
-				const entry = item.value as OnlineEntry;
-				if (entry.players > 0 && os.time() - entry.updatedAt < ONLINE_MAX_AGE) out.push(entry);
-			}
-			if (pages.IsFinished) break;
-			pages.AdvanceToNextPageAsync();
+	const out: OnlineEntry[] = [];
+	let failed = false;
+	const now = os.time();
+	for (let b = 0; b < BUCKET_COUNT; b++) {
+		const r = attempt(() => onlineMap.GetAsync(`bucket:${b}`) as Bucket | undefined);
+		if (!r.ok) {
+			failed = true;
+			continue;
 		}
-		return out;
-	});
-	return r.ok ? r.value : undefined;
+		if (r.value === undefined) continue;
+		for (const [_id, entry] of pairs(r.value)) {
+			if (entry.players > 0 && now - entry.updatedAt < ONLINE_MAX_AGE) out.push(entry);
+		}
+	}
+	return failed ? undefined : out;
 }
 
 // ---------- Website sync: leader lease ----------
