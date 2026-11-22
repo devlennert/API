@@ -101,6 +101,7 @@ export function startWebSync() {
 
 	let wasLeader: boolean | undefined;
 	task.spawn(() => {
+		task.wait(math.random() * 5); // kleine willekeurige start zodat niet alle servers tegelijk checken
 		while (true) {
 			// Alleen de leader (1 server tegelijk) pusht
 			const isLeader = store.tryAcquireLeader(jobId);

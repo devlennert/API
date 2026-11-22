@@ -130,6 +130,44 @@ export function publishOnline(entry: OnlineEntry): boolean {
 	).ok;
 }
 
+/**
+ * Zet veel entries tegelijk online: 1 UpdateAsync per bucket in plaats van 1 per server.
+ * Wordt gebruikt door de load-test (/fakeservers). Geeft het aantal buckets terug dat is mislukt.
+ */
+export function publishOnlineBatch(entries: OnlineEntry[]): number {
+	const groups = new Map<string, OnlineEntry[]>();
+	for (const entry of entries) {
+		const key = bucketKey(entry.id);
+		let group = groups.get(key);
+		if (group === undefined) {
+			group = [];
+			groups.set(key, group);
+		}
+		group.push(entry);
+	}
+
+	let failed = 0;
+	for (const [key, group] of groups) {
+		const ok = attempt(() =>
+			onlineMap.UpdateAsync(
+				key,
+				(old: Bucket | undefined) => {
+					const bucket: Bucket = old ?? {};
+					const now = os.time();
+					for (const [id, other] of pairs(bucket)) {
+						if (now - other.updatedAt > ONLINE_MAX_AGE * 2) delete bucket[id];
+					}
+					for (const entry of group) bucket[entry.id] = entry;
+					return bucket;
+				},
+				BUCKET_TTL,
+			),
+		).ok;
+		if (!ok) failed++;
+	}
+	return failed;
+}
+
 export function removeOnline(id: string) {
 	attempt(() =>
 		onlineMap.UpdateAsync(
@@ -177,6 +215,13 @@ const LEADER_LEASE_SECONDS = 30;
 
 /** true = deze server is (of wordt nu) de leader en mag naar de website pushen */
 export function tryAcquireLeader(jobId: string): boolean {
+	// Goedkope controle eerst: is een ander al leader? Dan schrijven we niets.
+	// (Anders zouden honderden servers tegelijk dezelfde key proberen te bewerken.)
+	const current = attempt(() => coordMap.GetAsync(LEADER_KEY) as LeaderLease | undefined);
+	if (current.ok && current.value !== undefined && current.value.jobId !== jobId && current.value.until > os.time()) {
+		return false;
+	}
+
 	const r = attempt(
 		() =>
 			coordMap.UpdateAsync(
