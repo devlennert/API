@@ -25,7 +25,7 @@ export function App() {
 	const [refreshKey, setRefreshKey] = useState(0);
 	const viewportHeight = useViewportHeight();
 
-	// Server meldt dat er iets veranderd is (aankoop gelukt, of aankoop geweigerd)
+	// Bought successful or not
 	useEffect(() => {
 		let alive = true;
 		const conns: RBXScriptConnection[] = [];
@@ -47,7 +47,6 @@ export function App() {
 		};
 	}, []);
 
-	// Vangnet: nooit eindeloos op "Please wait..." blijven staan
 	useEffect(() => {
 		if (screen !== "wait") return undefined;
 		const thread = task.delay(90, () => {
