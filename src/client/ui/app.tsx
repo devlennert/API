@@ -72,7 +72,6 @@ export function App() {
 
 	return (
 		<screengui ResetOnSpawn={false} ZIndexBehavior={Enum.ZIndexBehavior.Sibling} DisplayOrder={10}>
-			{/* Losse knop rechts op het scherm (niet in de telefoon) */}
 			<textbutton
 				AnchorPoint={new Vector2(1, 0.5)}
 				Position={new UDim2(1, -12, 0.5, 0)}

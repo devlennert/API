@@ -16,7 +16,7 @@ interface NavProps {
 	go: (screen: Screen) => void;
 }
 
-// ---------- hooks ----------
+//  hooks 
 
 function useRemoteList<T>(getRemote: () => RemoteFunction | undefined, pollSeconds?: number, refreshKey = 0) {
 	const [items, setItems] = useState<T[] | undefined>(undefined);
@@ -67,7 +67,7 @@ const pad = (
 	<uipadding PaddingLeft={new UDim(0, 14)} PaddingRight={new UDim(0, 14)} PaddingTop={new UDim(0, 12)} />
 );
 
-// ---------- Menu ----------
+// menu 
 
 export function MenuScreen({ go }: NavProps) {
 	return (
@@ -81,7 +81,7 @@ export function MenuScreen({ go }: NavProps) {
 	);
 }
 
-// ---------- Online Servers ----------
+// Online Servers
 
 export function OnlineScreen({ go }: NavProps) {
 	const servers = useRemoteList<OnlineServerInfo>(getOnlineServers, 6);
@@ -151,7 +151,7 @@ export function OnlineScreen({ go }: NavProps) {
 	);
 }
 
-// ---------- My Servers ----------
+// My servers
 
 export function MyServersScreen({ go, refreshKey }: NavProps & { refreshKey: number }) {
 	const owned = useRemoteList<OwnedServerInfo>(getMyServers, undefined, refreshKey);
@@ -193,7 +193,7 @@ export function MyServersScreen({ go, refreshKey }: NavProps & { refreshKey: num
 	);
 }
 
-// ---------- Kopen ----------
+// buy a server
 
 export function BuyScreen({ go, onBuy }: NavProps & { onBuy: () => void }) {
 	return (
@@ -223,7 +223,6 @@ export function BuyScreen({ go, onBuy }: NavProps & { onBuy: () => void }) {
 	);
 }
 
-// ---------- Wachten op Roblox / server ----------
 
 export function WaitScreen() {
 	return (

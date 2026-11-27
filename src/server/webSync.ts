@@ -6,7 +6,7 @@ const RunService = game.GetService("RunService");
 
 const MAX_SERVERS_PER_PUSH = 1000;
 
-// JobId is leeg in Studio
+// JobId is empty in Studio
 const jobId = game.JobId !== "" ? game.JobId : "studio";
 
 let lastCount = -1;
@@ -17,10 +17,10 @@ function warnThrottled(message: string) {
 	warn(`[WebSync] ${message}`);
 }
 
-/** Leest de online lijst uit de HashMap en stuurt hem naar de website. */
+// Reads the online list out of HashMap and sends it to the website.
 function push() {
 	const entries = store.listOnline();
-	if (entries === undefined) return; // MemoryStore fout: niets pushen (niet de lijst per ongeluk legen)
+	if (entries === undefined) return;
 
 	const servers = entries
 		.sort((a, b) => a.players > b.players)
@@ -101,9 +101,9 @@ export function startWebSync() {
 
 	let wasLeader: boolean | undefined;
 	task.spawn(() => {
-		task.wait(math.random() * 5); // kleine willekeurige start zodat niet alle servers tegelijk checken
+		task.wait(math.random() * 5); 
 		while (true) {
-			// Alleen de leader (1 server tegelijk) pusht
+			// Only the leader (1 server at a time) pushes
 			const isLeader = store.tryAcquireLeader(jobId);
 			if (isLeader !== wasLeader) {
 				wasLeader = isLeader;

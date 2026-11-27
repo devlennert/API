@@ -17,7 +17,6 @@ const TeleportService = game.GetService("TeleportService");
 const RunService = game.GetService("RunService");
 const HttpService = game.GetService("HttpService");
 
-// ---------- Remotes ----------
 
 const folder = new Instance("Folder");
 folder.Name = REMOTES_FOLDER;
@@ -39,7 +38,7 @@ for (const remote of [getOnlineRemote, getMyRemote, joinRemote, purchaseRemote, 
 	remote.Parent = folder;
 }
 
-// ---------- Throttle ----------
+//  Throttle 
 
 const throttles = new Map<Player, Map<string, number>>();
 const myCache = new Map<Player, { at: number; data: OwnedServerInfo[] }>();
@@ -62,14 +61,14 @@ Players.PlayerRemoving.Connect((player) => {
 	myCache.delete(player);
 });
 
-// ---------- Online lijst (gecachet: alle spelers samen kosten max 1 request per 5 sec) ----------
+//  Online list 
 
 let onlineCache: OnlineServerInfo[] = [];
 let onlineCachedAt = -math.huge;
 
 function getOnline(): OnlineServerInfo[] {
 	if (os.clock() - onlineCachedAt < 5) return onlineCache;
-	onlineCachedAt = os.clock(); // meteen zetten zodat parallelle calls niet ook gaan fetchen
+	onlineCachedAt = os.clock(); 
 	const entries = store.listOnline();
 	if (entries !== undefined) {
 		onlineCache = entries
@@ -87,7 +86,7 @@ function getOnline(): OnlineServerInfo[] {
 
 getOnlineRemote.OnServerInvoke = () => getOnline();
 
-// ---------- Mijn servers ----------
+// My servers
 
 getMyRemote.OnServerInvoke = (player) => {
 	const cached = myCache.get(player);
@@ -113,7 +112,7 @@ getMyRemote.OnServerInvoke = (player) => {
 	return data;
 };
 
-// ---------- Joinen ----------
+//  Joining 
 
 joinRemote.OnServerInvoke = (player, serverId): JoinResult => {
 	if (!typeIs(serverId, "string")) return { ok: false, message: "Invalid server" };
@@ -135,15 +134,11 @@ joinRemote.OnServerInvoke = (player, serverId): JoinResult => {
 	return { ok: true };
 };
 
-// ---------- Kopen (Game Pass) ----------
+// buy server
 
 const creating = new Set<number>();
 
-/**
- * Zorgt dat een speler met de Game Pass ook echt een server heeft.
- * Veilig om vaker aan te roepen: maakt nooit een tweede server aan.
- * ownershipKnown = true als we al weten dat de speler de pass heeft (net gekocht).
- */
+
 function ensureServer(player: Player, ownershipKnown: boolean): boolean {
 	const userId = player.UserId;
 	if (creating.has(userId)) return false;
@@ -177,13 +172,12 @@ function createServerIfNeeded(player: Player, ownershipKnown: boolean): boolean 
 	const accessCode = reservedData.accessCode;
 	let privateServerId = reservedData.privateServerId;
 
-	// In Studio geeft ReserveServer geen echt privateServerId terug (lege sleutel = MemoryStore fout).
+	// In Studio gives ReserveServer no real privateServerId back 
 	if (privateServerId === undefined || privateServerId === "") {
 		if (RunService.IsStudio()) {
 			privateServerId = `studio-${HttpService.GenerateGUID(false)}`;
-			warn("[PrivateServers] Studio: nep server-id gebruikt zodat je de UI kunt testen. Teleporten werkt alleen in de echte game.");
 		} else {
-			warn("[PrivateServers] ReserveServer gaf geen privateServerId terug, server niet opgeslagen");
+			warn("[PrivateServers] ReserveServer gives no privateServerId back, server not saved");
 			return false;
 		}
 	}
@@ -210,11 +204,10 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 
 	const owned = store.getOwnedIds(player.UserId);
 	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
-		changedRemote.FireClient(player); // client gaat terug naar "My Servers"
+		changedRemote.FireClient(player); // client goes back to "My Servers"
 		return;
 	}
 
-	// Heeft de speler de pass al (eerder gekocht, maar nog geen server)? Dan direct de server maken.
 	const [ok, owns] = pcall(() => MarketplaceService.UserOwnsGamePassAsync(player.UserId as never, PRIVATE_SERVER_GAMEPASS_ID));
 	if (ok && owns === true) {
 		ensureServer(player, true);
@@ -224,12 +217,11 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 
 	const [prompted, err] = pcall(() => MarketplaceService.PromptGamePassPurchase(player, PRIVATE_SERVER_GAMEPASS_ID));
 	if (!prompted) {
-		warn(`[PrivateServers] Koop-prompt mislukt: ${err}`);
+		warn(`[PrivateServers] Purchase prompt failed: ${err}`);
 		changedRemote.FireClient(player);
 	}
 });
 
-// Speler heeft de Roblox koop-prompt afgerond (gekocht of geannuleerd)
 MarketplaceService.PromptGamePassPurchaseFinished.Connect((player, gamePassId, wasPurchased) => {
 	if (gamePassId !== PRIVATE_SERVER_GAMEPASS_ID) return;
 	if (wasPurchased) ensureServer(player, true);
@@ -245,11 +237,11 @@ function publish(entry: store.OnlineEntry) {
 	}
 }
 
-// ---------- Heartbeat: deze server in de "Online servers" lijst zetten ----------
+//  Heartbeat: place this server in the "Online servers" list 
 
 function startHeartbeat() {
 	const id = game.PrivateServerId;
-	if (id === "" || game.PrivateServerOwnerId !== 0) return; // geen van onze reserved servers
+	if (id === "" || game.PrivateServerOwnerId !== 0) return; // not test server
 
 	game.BindToClose(() => store.removeOnline(id));
 
@@ -277,7 +269,7 @@ function startHeartbeat() {
 				store.removeOnline(id);
 			}
 
-			// Record elke 10 min verversen: de 45-dagen TTL loopt nooit af zolang de server gebruikt wordt
+			// Record every 10 min refresh: the 45-day TTL never expires as long as the server is in use
 			if (record !== undefined && os.clock() - lastRefresh > 600) {
 				store.saveServer(record);
 				lastRefresh = os.clock();
@@ -320,8 +312,6 @@ export function startPrivateServerService() {
 	startHeartbeat();
 	startStudioSimulation();
 
-	// Eigenaren die joinen verversen de TTL van hun servers
-	// Ook: heeft de speler de Game Pass maar nog geen server (bv. eerdere fout)? Dan alsnog aanmaken.
 	const touch = (player: Player) =>
 		task.spawn(() => {
 			store.touchPlayer(player.UserId);

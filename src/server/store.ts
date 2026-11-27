@@ -1,18 +1,11 @@
-// Alle opslag gebeurt in MemoryStore HashMaps.
-//
-//  "PrivateServers"  serverId (= PrivateServerId)  -> ServerRecord   (45 dagen TTL, wordt ververst)
-//  "PlayerServers"   "player:<userId>"             -> string[]       (serverIds van de eigenaar)
-//  "OnlineServers"   "bucket:0".."bucket:15"      -> { [serverId]: OnlineEntry }   (16 vaste keys, heartbeat elke 15 sec)
-//  "Coordination"    "web-sync-leader"             -> LeaderLease    (30 sec TTL, bepaalt welke server naar de website pusht)
-
 const MemoryStoreService = game.GetService("MemoryStoreService");
 
-const MAX_TTL = 3888000; // 45 dagen = maximum van MemoryStore
+const MAX_TTL = 3888000; 
 const ONLINE_MAX_AGE = 60;
 
 export interface ServerRecord {
 	id: string;
-	accessCode: string; // geheim: nooit naar de client sturen
+	accessCode: string; 
 	name: string;
 	ownerUserId: number;
 	ownerName: string;
@@ -26,7 +19,7 @@ export interface OnlineEntry {
 	ownerName: string;
 	players: number;
 	maxPlayers: number;
-	startedAt: number; // os.time() waarop de server opstartte (voor "Server Startup" op de website)
+	startedAt: number; 
 	updatedAt: number;
 }
 
@@ -49,7 +42,7 @@ function attempt<T>(fn: () => T): Result<T> {
 
 const playerKey = (userId: number) => `player:${userId}`;
 
-// ---------- Server records ----------
+//  Server records 
 
 export function getServer(id: string): ServerRecord | undefined {
 	const r = attempt(() => serversMap.GetAsync(id) as ServerRecord | undefined);
@@ -60,9 +53,9 @@ export function saveServer(record: ServerRecord): boolean {
 	return attempt(() => serversMap.SetAsync(record.id, record, MAX_TTL)).ok;
 }
 
-// ---------- Eigenaren ----------
+// Server Owner
 
-/** undefined = MemoryStore fout, [] = speler heeft nog geen servers */
+// undefined = MemoryStore error
 export function getOwnedIds(userId: number): string[] | undefined {
 	const r = attempt(() => playersMap.GetAsync(playerKey(userId)) as string[] | undefined);
 	return r.ok ? (r.value ?? []) : undefined;
@@ -82,7 +75,6 @@ export function addOwned(userId: number, serverId: string): boolean {
 	).ok;
 }
 
-/** Ververst de TTL van alle servers van een speler (aanroepen als de speler joint). */
 export function touchPlayer(userId: number) {
 	const ids = getOwnedIds(userId);
 	if (ids === undefined || ids.size() === 0) return;
@@ -93,11 +85,8 @@ export function touchPlayer(userId: number) {
 	}
 }
 
-// ---------- Online servers ----------
-// Waarom "buckets" en geen 1 key per server + ListItemsAsync?
-// Een HashMap verdeelt zijn keys zelf over partities en ListItemsAsync geeft die pagina voor pagina terug
-// (ook lege pagina's). Dat gaf een lijst die soms wel en soms niet compleet was. Met 4 vaste keys lezen we
-// altijd precies dezelfde plekken met GetAsync: voorspelbaar, en maar 16 requests per keer.
+
+//  Online servers
 
 const BUCKET_COUNT = 16;
 const BUCKET_TTL = 120;
@@ -118,7 +107,6 @@ export function publishOnline(entry: OnlineEntry): boolean {
 			(old: Bucket | undefined) => {
 				const bucket: Bucket = old ?? {};
 				const now = os.time();
-				// Servers die niet meer melden (gecrasht) opruimen
 				for (const [id, other] of pairs(bucket)) {
 					if (now - other.updatedAt > ONLINE_MAX_AGE * 2) delete bucket[id];
 				}
@@ -130,10 +118,7 @@ export function publishOnline(entry: OnlineEntry): boolean {
 	).ok;
 }
 
-/**
- * Zet veel entries tegelijk online: 1 UpdateAsync per bucket in plaats van 1 per server.
- * Wordt gebruikt door de load-test (/fakeservers). Geeft het aantal buckets terug dat is mislukt.
- */
+
 export function publishOnlineBatch(entries: OnlineEntry[]): number {
 	const groups = new Map<string, OnlineEntry[]>();
 	for (const entry of entries) {
@@ -182,7 +167,8 @@ export function removeOnline(id: string) {
 	);
 }
 
-/** undefined = MemoryStore fout (dan niets pushen, zodat we de lijst niet per ongeluk legen) */
+// undefined = MemoryStore error
+
 export function listOnline(): OnlineEntry[] | undefined {
 	const out: OnlineEntry[] = [];
 	let failed = false;
@@ -201,9 +187,7 @@ export function listOnline(): OnlineEntry[] | undefined {
 	return failed ? undefined : out;
 }
 
-// ---------- Website sync: leader lease ----------
-// Alleen de server die de "lease" heeft stuurt de online lijst naar de website.
-// Zo doen we maximaal 1 HTTP request per interval, ongeacht hoeveel servers er draaien.
+//  Website sync: leader lease
 
 interface LeaderLease {
 	jobId: string;
@@ -213,10 +197,7 @@ interface LeaderLease {
 const LEADER_KEY = "web-sync-leader";
 const LEADER_LEASE_SECONDS = 30;
 
-/** true = deze server is (of wordt nu) de leader en mag naar de website pushen */
 export function tryAcquireLeader(jobId: string): boolean {
-	// Goedkope controle eerst: is een ander al leader? Dan schrijven we niets.
-	// (Anders zouden honderden servers tegelijk dezelfde key proberen te bewerken.)
 	const current = attempt(() => coordMap.GetAsync(LEADER_KEY) as LeaderLease | undefined);
 	if (current.ok && current.value !== undefined && current.value.jobId !== jobId && current.value.until > os.time()) {
 		return false;
@@ -231,7 +212,7 @@ export function tryAcquireLeader(jobId: string): boolean {
 					if (old === undefined || old.jobId === jobId || old.until <= now) {
 						return { jobId, until: now + LEADER_LEASE_SECONDS } as LeaderLease;
 					}
-					return undefined; // iemand anders is leader: niets wijzigen
+					return undefined; 
 				},
 				LEADER_LEASE_SECONDS,
 			) as LeaderLease | undefined,
@@ -239,7 +220,7 @@ export function tryAcquireLeader(jobId: string): boolean {
 	return r.ok && r.value !== undefined && r.value.jobId === jobId;
 }
 
-/** Lease vrijgeven bij afsluiten zodat een andere server meteen kan overnemen */
+// Lease release
 export function releaseLeader(jobId: string) {
 	attempt(() =>
 		coordMap.UpdateAsync(
