@@ -17,6 +17,7 @@ const TeleportService = game.GetService("TeleportService");
 const RunService = game.GetService("RunService");
 const HttpService = game.GetService("HttpService");
 
+// Remotes
 
 const folder = new Instance("Folder");
 folder.Name = REMOTES_FOLDER;
@@ -27,14 +28,16 @@ const getMyRemote = new Instance("RemoteFunction");
 const joinRemote = new Instance("RemoteFunction");
 const purchaseRemote = new Instance("RemoteEvent");
 const changedRemote = new Instance("RemoteEvent");
+const noticeRemote = new Instance("RemoteEvent");
 
 getOnlineRemote.Name = Remotes.GetOnlineServers;
 getMyRemote.Name = Remotes.GetMyServers;
 joinRemote.Name = Remotes.JoinServer;
 purchaseRemote.Name = Remotes.PurchaseServer;
 changedRemote.Name = Remotes.ServersChanged;
+noticeRemote.Name = Remotes.Notice;
 
-for (const remote of [getOnlineRemote, getMyRemote, joinRemote, purchaseRemote, changedRemote]) {
+for (const remote of [getOnlineRemote, getMyRemote, joinRemote, purchaseRemote, changedRemote, noticeRemote]) {
 	remote.Parent = folder;
 }
 
@@ -86,7 +89,7 @@ function getOnline(): OnlineServerInfo[] {
 
 getOnlineRemote.OnServerInvoke = () => getOnline();
 
-// My servers
+//  My servers 
 
 getMyRemote.OnServerInvoke = (player) => {
 	const cached = myCache.get(player);
@@ -112,7 +115,7 @@ getMyRemote.OnServerInvoke = (player) => {
 	return data;
 };
 
-//  Joining 
+//  Joining
 
 joinRemote.OnServerInvoke = (player, serverId): JoinResult => {
 	if (!typeIs(serverId, "string")) return { ok: false, message: "Invalid server" };
@@ -134,7 +137,7 @@ joinRemote.OnServerInvoke = (player, serverId): JoinResult => {
 	return { ok: true };
 };
 
-// buy server
+// Buying 
 
 const creating = new Set<number>();
 
@@ -146,6 +149,43 @@ function ensureServer(player: Player, ownershipKnown: boolean): boolean {
 	const result = createServerIfNeeded(player, ownershipKnown);
 	creating.delete(userId);
 	return result;
+}
+
+// Reserves a new server and stores it
+function createServerRecord(userId: number, ownerName: string): boolean {
+	const [reserved, reservedResult] = pcall(() => {
+		const [accessCode, privateServerId] = TeleportService.ReserveServer(game.PlaceId);
+		return { accessCode, privateServerId };
+	});
+	if (!reserved) {
+		warn(`[PrivateServers] ReserveServer mislukt: ${reservedResult}`);
+		return false;
+	}
+	const reservedData = reservedResult as { accessCode: string; privateServerId: string };
+	const accessCode = reservedData.accessCode;
+	let privateServerId = reservedData.privateServerId;
+
+	// Studio returns an empty privateServerId, which is an invalid HashMap key
+	if (privateServerId === undefined || privateServerId === "") {
+		if (RunService.IsStudio()) {
+			privateServerId = `studio-${HttpService.GenerateGUID(false)}`;
+			warn("[PrivateServers] Studio: fake server zodat je de UI kunt testen. Teleporten werkt alleen in de echte game.");
+		} else {
+			warn("[PrivateServers] ReserveServer gaf geen privateServerId terug, server niet opgeslagen");
+			return false;
+		}
+	}
+
+	const saved = store.saveServer({
+		id: privateServerId,
+		accessCode,
+		name: `${ownerName}'s Server`,
+		ownerUserId: userId,
+		ownerName,
+		createdAt: os.time(),
+	});
+	if (!saved) return false;
+	return store.addOwned(userId, privateServerId);
 }
 
 function createServerIfNeeded(player: Player, ownershipKnown: boolean): boolean {
@@ -160,39 +200,35 @@ function createServerIfNeeded(player: Player, ownershipKnown: boolean): boolean 
 		if (!ok || owns !== true) return false;
 	}
 
-	const [reserved, reservedResult] = pcall(() => {
-		const [accessCode, privateServerId] = TeleportService.ReserveServer(game.PlaceId);
-		return { accessCode, privateServerId };
-	});
-	if (!reserved) {
-		warn(`[PrivateServers] ReserveServer mislukt: ${reservedResult}`);
-		return false;
-	}
-	const reservedData = reservedResult as { accessCode: string; privateServerId: string };
-	const accessCode = reservedData.accessCode;
-	let privateServerId = reservedData.privateServerId;
+	return createServerRecord(userId, player.Name);
+}
 
-	// In Studio gives ReserveServer no real privateServerId back 
-	if (privateServerId === undefined || privateServerId === "") {
-		if (RunService.IsStudio()) {
-			privateServerId = `studio-${HttpService.GenerateGUID(false)}`;
-		} else {
-			warn("[PrivateServers] ReserveServer gives no privateServerId back, server not saved");
-			return false;
-		}
-	}
+export type GrantResult = "created" | "already-owns" | "error";
 
-	const ownerName = player.Name;
-	const saved = store.saveServer({
-		id: privateServerId,
-		accessCode,
-		name: `${ownerName}'s Server`,
-		ownerUserId: userId,
-		ownerName,
-		createdAt: os.time(),
-	});
-	if (!saved) return false;
-	return store.addOwned(userId, privateServerId);
+// Grants a free server to a player
+export function grantServer(userId: number, ownerName: string): GrantResult {
+	if (creating.has(userId)) return "error";
+	creating.add(userId);
+
+	let result: GrantResult = "error";
+	const owned = store.getOwnedIds(userId);
+	if (owned !== undefined) {
+		if (owned.size() >= MAX_OWNED_SERVERS) result = "already-owns";
+		else result = createServerRecord(userId, ownerName) ? "created" : "error";
+	}
+	creating.delete(userId);
+
+	const target = Players.GetPlayerByUserId(userId);
+	if (target !== undefined && result === "created") {
+		myCache.delete(target);
+		changedRemote.FireClient(target); // refresh My Servers
+	}
+	return result;
+}
+
+// Notification
+export function notify(player: Player, text: string) {
+	noticeRemote.FireClient(player, text);
 }
 
 purchaseRemote.OnServerEvent.Connect((player) => {
@@ -200,14 +236,19 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 		changedRemote.FireClient(player);
 		return;
 	}
-	
-
-	const owned = store.getOwnedIds(player.UserId);
-	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
-		changedRemote.FireClient(player); // client goes back to "My Servers"
+	if (PRIVATE_SERVER_GAMEPASS_ID === 0) {
+		warn("[PrivateServers] PRIVATE_SERVER_GAMEPASS_ID staat nog op 0: zet je Game Pass ID in shared/module.ts");
+		changedRemote.FireClient(player);
 		return;
 	}
 
+	const owned = store.getOwnedIds(player.UserId);
+	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
+		changedRemote.FireClient(player); // client returns to "My Servers"
+		return;
+	}
+
+	// Does the player own the gamepass 
 	const [ok, owns] = pcall(() => MarketplaceService.UserOwnsGamePassAsync(player.UserId as never, PRIVATE_SERVER_GAMEPASS_ID));
 	if (ok && owns === true) {
 		ensureServer(player, true);
@@ -217,10 +258,11 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 
 	const [prompted, err] = pcall(() => MarketplaceService.PromptGamePassPurchase(player, PRIVATE_SERVER_GAMEPASS_ID));
 	if (!prompted) {
-		warn(`[PrivateServers] Purchase prompt failed: ${err}`);
+		warn(`[PrivateServers] Koop-prompt mislukt: ${err}`);
 		changedRemote.FireClient(player);
 	}
 });
+
 
 MarketplaceService.PromptGamePassPurchaseFinished.Connect((player, gamePassId, wasPurchased) => {
 	if (gamePassId !== PRIVATE_SERVER_GAMEPASS_ID) return;
@@ -237,11 +279,11 @@ function publish(entry: store.OnlineEntry) {
 	}
 }
 
-//  Heartbeat: place this server in the "Online servers" list 
+//  Heartbeat: place this server in the "Online servers" list
 
 function startHeartbeat() {
 	const id = game.PrivateServerId;
-	if (id === "" || game.PrivateServerOwnerId !== 0) return; // not test server
+	if (id === "" || game.PrivateServerOwnerId !== 0) return; 
 
 	game.BindToClose(() => store.removeOnline(id));
 
@@ -315,7 +357,7 @@ export function startPrivateServerService() {
 	const touch = (player: Player) =>
 		task.spawn(() => {
 			store.touchPlayer(player.UserId);
-			ensureServer(player, false);
+			if (PRIVATE_SERVER_GAMEPASS_ID !== 0) ensureServer(player, false);
 		});
 	Players.PlayerAdded.Connect(touch);
 	for (const player of Players.GetPlayers()) touch(player);
