@@ -1,0 +1,9 @@
+I've explained in my pdf file in my application that you can just join the game and test it. But however if you want to test it on your own test place:
+
+1. copy config.example.ts and create a file src/server/config.ts and paste it there
+2. Fill in WEBSITE_API_URL and WEBSITE_API_KEY 
+2.1 USE https://private-servers-website.vercel.app/ as WEBSITE_API_URL
+2.2 Use a random WEBSITE_API_KEY
+3. npm install 
+4. npx rbxtsc -w and rojo serve to push it to studio ofcourse
+5. Make sure your HTTP requests are on in your game settings

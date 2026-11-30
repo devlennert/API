@@ -9,7 +9,6 @@ const MAX_SERVERS_PER_PUSH = 1000;
 // JobId is empty in Studio
 const jobId = game.JobId !== "" ? game.JobId : "studio";
 
-let lastCount = -1;
 let lastWarn = -math.huge;
 function warnThrottled(message: string) {
 	if (os.clock() - lastWarn < 60) return;
@@ -56,7 +55,7 @@ function push() {
 
 	if (!ok) {
 		warnThrottled(
-			`Request mislukt: ${response}. Controleer: (1) "Allow HTTP Requests" aan, (2) draait de website, (3) localhost werkt vaak NIET vanuit Roblox: gebruik een publieke https URL (bv. een Cloudflare tunnel).`,
+			`Request failed: ${response}. Check: (1) "Allow HTTP Requests" is on, (2) the website is running, (3) localhost often does NOT work from Roblox: use a public https URL (e.g. a Cloudflare tunnel).`,
 		);
 		return;
 	}
@@ -64,56 +63,32 @@ function push() {
 		const code = response.StatusCode;
 		const hint =
 			code === 404
-				? "De URL klopt niet: WEBSITE_API_URL moet eindigen op /api/servers/sync"
+				? "Wrong URL: WEBSITE_API_URL must end with /api/servers/sync"
 				: code === 401
-					? "De sleutel klopt niet: WEBSITE_API_KEY moet gelijk zijn aan API_KEY op de website"
+					? "Wrong key: WEBSITE_API_KEY must match API_KEY on the website"
 					: code === 500
-						? "De website zelf geeft een fout: kijk in de logs van je hosting (Vercel -> Logs)"
-						: "Zie de statuscode hierboven";
-		warnThrottled(`Website antwoordde ${code} ${response.StatusMessage}. ${hint}`);
+						? "The website itself returns an error: check your hosting logs (Vercel -> Logs)"
+						: "See the status code above";
+		warnThrottled(`Website responded ${code} ${response.StatusMessage}. ${hint}`);
 		return;
-	}
-	if (servers.size() !== lastCount) {
-		lastCount = servers.size();
-		print(`[WebSync] ${lastCount} online server(s) naar de website gestuurd`);
 	}
 }
 
 export function startWebSync() {
 	if (WEBSITE_API_URL === "") {
-		print("[WebSync] uit: WEBSITE_API_URL in src/server/config.ts is leeg");
 		return;
 	}
 	if (RunService.IsStudio() && !SYNC_IN_STUDIO) {
-		print("[WebSync] uit: SYNC_IN_STUDIO staat op false");
 		return;
-	}
-	print(`[WebSync] actief, stuurt elke ${SYNC_INTERVAL_SECONDS}s naar ${WEBSITE_API_URL}`);
-	if (WEBSITE_API_URL.find("/api/servers/sync", 1, true)[0] === undefined) {
-		warn("[WebSync] WEBSITE_API_URL moet eindigen op /api/servers/sync, bv. https://jouwsite.vercel.app/api/servers/sync");
-	}
-	const lower = WEBSITE_API_URL.lower();
-	if (lower.find("localhost", 1, true)[0] !== undefined || lower.find("127.0.0.1", 1, true)[0] !== undefined) {
-		warn("[WebSync] Let op: localhost wordt door Roblox vaak geweigerd en werkt nooit in de echte game. Gebruik een publieke https URL.");
 	}
 
 	game.BindToClose(() => store.releaseLeader(jobId));
 
-	let wasLeader: boolean | undefined;
 	task.spawn(() => {
 		task.wait(math.random() * 5); 
 		while (true) {
 			// Only the leader (1 server at a time) pushes
-			const isLeader = store.tryAcquireLeader(jobId);
-			if (isLeader !== wasLeader) {
-				wasLeader = isLeader;
-				print(
-					isLeader
-						? "[WebSync] deze server is de leader en stuurt naar de website"
-						: "[WebSync] GEEN leader (een andere server of een fout): deze server stuurt niets",
-				);
-			}
-			if (isLeader) push();
+			if (store.tryAcquireLeader(jobId)) push();
 			task.wait(SYNC_INTERVAL_SECONDS);
 		}
 	});

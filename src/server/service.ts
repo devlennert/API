@@ -275,7 +275,7 @@ function publish(entry: store.OnlineEntry) {
 	const ok = store.publishOnline(entry);
 	if (ok && !announced.has(entry.id)) {
 		announced.add(entry.id);
-		print(`[PrivateServers] online gemeld: ${entry.name} (${entry.players} speler(s))`);
+		print(`[PrivateServers] online logged: ${entry.name} (${entry.players} speler(s))`);
 	}
 }
 
