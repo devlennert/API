@@ -134,7 +134,7 @@ export function App() {
 							{screen === "wait" && <WaitScreen />}
 						</frame>
 
-						{/* Onderbalk met het ronde "home" knopje: sluit het paneel */}
+						{/* Bottom bar,closes the panel */}
 						<frame
 							AnchorPoint={new Vector2(0, 1)}
 							Position={UDim2.fromScale(0, 1)}

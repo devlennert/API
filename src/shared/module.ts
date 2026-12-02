@@ -26,7 +26,6 @@ export interface OwnedServerInfo {
 	id: string;
 	name: string;
 	createdAt: number;
-	/** Aantal spelers dat er nu in zit (0 = offline) */
 	players: number;
 }
 

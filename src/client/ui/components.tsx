@@ -23,7 +23,7 @@ interface PhoneButtonProps {
 	textSize?: number;
 }
 
-/** Donkerpaarse knop met witte rand, zoals in de originele UI. */
+// Purple button, white corner 
 export function PhoneButton(props: PhoneButtonProps) {
 	return (
 		<textbutton
