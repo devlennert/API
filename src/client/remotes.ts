@@ -1,21 +1,4 @@
-import { REMOTES_FOLDER, Remotes } from "shared/module";
+import { GlobalEvents, GlobalFunctions } from "shared/networking";
 
-const ReplicatedStorage = game.GetService("ReplicatedStorage");
-
-// Search remote
-function find<T extends Instance>(name: string): T | undefined {
-	const folder = ReplicatedStorage.WaitForChild(REMOTES_FOLDER, 15) as Folder | undefined;
-	if (folder === undefined) {
-		warn(`[Servers] ${REMOTES_FOLDER} niet gevonden in ReplicatedStorage: draait de server script (main.server.ts)?`);
-		return undefined;
-	}
-	return folder.WaitForChild(name, 15) as T | undefined;
-}
-
-
-export const getOnlineServers = () => find<RemoteFunction>(Remotes.GetOnlineServers);
-export const getMyServers = () => find<RemoteFunction>(Remotes.GetMyServers);
-export const joinServer = () => find<RemoteFunction>(Remotes.JoinServer);
-export const purchaseServer = () => find<RemoteEvent>(Remotes.PurchaseServer);
-export const serversChanged = () => find<RemoteEvent>(Remotes.ServersChanged);
-export const notice = () => find<RemoteEvent>(Remotes.Notice);
+export const Events = GlobalEvents.createClient({});
+export const Functions = GlobalFunctions.createClient({});

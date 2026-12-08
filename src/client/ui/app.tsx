@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "@rbxts/react";
-import { purchaseServer, serversChanged } from "../remotes";
+import { Events } from "../remotes";
 import { BuyScreen, MenuScreen, MyServersScreen, OnlineScreen, Screen, WaitScreen } from "./screens";
 import { theme } from "./theme";
 
@@ -27,24 +27,11 @@ export function App() {
 
 	// Bought successful or not
 	useEffect(() => {
-		let alive = true;
-		const conns: RBXScriptConnection[] = [];
-
-		task.spawn(() => {
-			const remote = serversChanged();
-			if (remote === undefined || !alive) return;
-			conns.push(
-				remote.OnClientEvent.Connect(() => {
-					setRefreshKey((k) => k + 1);
-					setScreen((s) => (s === "wait" ? "my" : s));
-				}),
-			);
+		const conn = Events.serversChanged.connect(() => {
+			setRefreshKey((k) => k + 1);
+			setScreen((s) => (s === "wait" ? "my" : s));
 		});
-
-		return () => {
-			alive = false;
-			for (const conn of conns) conn.Disconnect();
-		};
+		return () => conn.Disconnect();
 	}, []);
 
 	useEffect(() => {
@@ -63,11 +50,7 @@ export function App() {
 
 	const buy = () => {
 		setScreen("wait");
-		task.spawn(() => {
-			const remote = purchaseServer();
-			if (remote === undefined) setScreen("my");
-			else remote.FireServer();
-		});
+		Events.purchaseServer.fire();
 	};
 
 	return (

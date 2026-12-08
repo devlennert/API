@@ -18,6 +18,9 @@
 				"$path": "include",
 				"node_modules": {
 					"$className": "Folder",
+					"@flamework": {
+						"$path": "node_modules/@flamework"
+					},
 					"@rbxts": {
 						"$path": "node_modules/@rbxts"
 					},

@@ -1,0 +1,13 @@
+{
+	"version": 1,
+	"flameworkVersion": "1.3.2",
+	"identifiers": {
+		"api:out/client/controllers/NoticeController@NoticeController": "client/controllers/NoticeController@NoticeController",
+		"api:out/server/services/AdminCommandsService@AdminCommandsService": "server/services/AdminCommandsService@AdminCommandsService",
+		"api:out/server/services/PrivateServerService@PrivateServerService": "server/services/PrivateServerService@PrivateServerService",
+		"api:out/server/services/WebSyncService@WebSyncService": "server/services/WebSyncService@WebSyncService",
+		"api:out/shared/networking@GlobalEvents": "shared/networking@GlobalEvents",
+		"api:out/shared/networking@GlobalFunctions": "shared/networking@GlobalFunctions"
+	},
+	"metadata": {}
+}

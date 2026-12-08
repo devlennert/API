@@ -1,7 +1,4 @@
-import { startAdminCommands } from "./commands";
-import { startPrivateServerService } from "./service";
-import { startWebSync } from "./webSync";
+import { Flamework } from "@flamework/core";
 
-startPrivateServerService();
-startWebSync();
-startAdminCommands();
+Flamework.addPaths("src/server/services");
+Flamework.ignite();

@@ -4,42 +4,16 @@ import {
 	OnlineServerInfo,
 	OwnedServerInfo,
 	PRIVATE_SERVER_GAMEPASS_ID,
-	REMOTES_FOLDER,
-	Remotes,
 } from "shared/module";
 import { STUDIO_SIMULATE_ONLINE } from "./config";
+import { Events, Functions } from "./remotesServer";
 import * as store from "./store";
 
 const Players = game.GetService("Players");
-const ReplicatedStorage = game.GetService("ReplicatedStorage");
 const MarketplaceService = game.GetService("MarketplaceService");
 const TeleportService = game.GetService("TeleportService");
 const RunService = game.GetService("RunService");
 const HttpService = game.GetService("HttpService");
-
-// Remotes
-
-const folder = new Instance("Folder");
-folder.Name = REMOTES_FOLDER;
-folder.Parent = ReplicatedStorage;
-
-const getOnlineRemote = new Instance("RemoteFunction");
-const getMyRemote = new Instance("RemoteFunction");
-const joinRemote = new Instance("RemoteFunction");
-const purchaseRemote = new Instance("RemoteEvent");
-const changedRemote = new Instance("RemoteEvent");
-const noticeRemote = new Instance("RemoteEvent");
-
-getOnlineRemote.Name = Remotes.GetOnlineServers;
-getMyRemote.Name = Remotes.GetMyServers;
-joinRemote.Name = Remotes.JoinServer;
-purchaseRemote.Name = Remotes.PurchaseServer;
-changedRemote.Name = Remotes.ServersChanged;
-noticeRemote.Name = Remotes.Notice;
-
-for (const remote of [getOnlineRemote, getMyRemote, joinRemote, purchaseRemote, changedRemote, noticeRemote]) {
-	remote.Parent = folder;
-}
 
 //  Throttle 
 
@@ -87,11 +61,11 @@ function getOnline(): OnlineServerInfo[] {
 	return onlineCache;
 }
 
-getOnlineRemote.OnServerInvoke = () => getOnline();
+Functions.getOnlineServers.setCallback(() => getOnline());
 
 //  My servers 
 
-getMyRemote.OnServerInvoke = (player) => {
+Functions.getMyServers.setCallback((player) => {
 	const cached = myCache.get(player);
 	if (cached !== undefined && os.clock() - cached.at < 2) return cached.data;
 
@@ -113,12 +87,11 @@ getMyRemote.OnServerInvoke = (player) => {
 	data.sort((a, b) => a.createdAt < b.createdAt);
 	myCache.set(player, { at: os.clock(), data });
 	return data;
-};
+});
 
 //  Joining
 
-joinRemote.OnServerInvoke = (player, serverId): JoinResult => {
-	if (!typeIs(serverId, "string")) return { ok: false, message: "Invalid server" };
+Functions.joinServer.setCallback((player, serverId): JoinResult => {
 	if (throttled(player, "join", 3)) return { ok: false, message: "Please wait a moment" };
 	if (serverId === game.PrivateServerId) return { ok: false, message: "You are already in this server" };
 
@@ -135,7 +108,7 @@ joinRemote.OnServerInvoke = (player, serverId): JoinResult => {
 		return { ok: false, message: "Teleport failed, try again" };
 	}
 	return { ok: true };
-};
+});
 
 // Buying 
 
@@ -221,30 +194,30 @@ export function grantServer(userId: number, ownerName: string): GrantResult {
 	const target = Players.GetPlayerByUserId(userId);
 	if (target !== undefined && result === "created") {
 		myCache.delete(target);
-		changedRemote.FireClient(target); // refresh My Servers
+		Events.serversChanged.fire(target); // refresh My Servers
 	}
 	return result;
 }
 
 // Notification
 export function notify(player: Player, text: string) {
-	noticeRemote.FireClient(player, text);
+	Events.notice.fire(player, text);
 }
 
-purchaseRemote.OnServerEvent.Connect((player) => {
+Events.purchaseServer.connect((player) => {
 	if (throttled(player, "purchase", 3)) {
-		changedRemote.FireClient(player);
+		Events.serversChanged.fire(player);
 		return;
 	}
 	if (PRIVATE_SERVER_GAMEPASS_ID === 0) {
 		warn("[PrivateServers] PRIVATE_SERVER_GAMEPASS_ID staat nog op 0: zet je Game Pass ID in shared/module.ts");
-		changedRemote.FireClient(player);
+		Events.serversChanged.fire(player);
 		return;
 	}
 
 	const owned = store.getOwnedIds(player.UserId);
 	if (owned === undefined || owned.size() >= MAX_OWNED_SERVERS) {
-		changedRemote.FireClient(player); // client returns to "My Servers"
+		Events.serversChanged.fire(player); // client returns to "My Servers"
 		return;
 	}
 
@@ -252,14 +225,14 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 	const [ok, owns] = pcall(() => MarketplaceService.UserOwnsGamePassAsync(player.UserId as never, PRIVATE_SERVER_GAMEPASS_ID));
 	if (ok && owns === true) {
 		ensureServer(player, true);
-		changedRemote.FireClient(player);
+		Events.serversChanged.fire(player);
 		return;
 	}
 
 	const [prompted, err] = pcall(() => MarketplaceService.PromptGamePassPurchase(player, PRIVATE_SERVER_GAMEPASS_ID));
 	if (!prompted) {
 		warn(`[PrivateServers] Koop-prompt mislukt: ${err}`);
-		changedRemote.FireClient(player);
+		Events.serversChanged.fire(player);
 	}
 });
 
@@ -267,7 +240,7 @@ purchaseRemote.OnServerEvent.Connect((player) => {
 MarketplaceService.PromptGamePassPurchaseFinished.Connect((player, gamePassId, wasPurchased) => {
 	if (gamePassId !== PRIVATE_SERVER_GAMEPASS_ID) return;
 	if (wasPurchased) ensureServer(player, true);
-	changedRemote.FireClient(player);
+	Events.serversChanged.fire(player);
 });
 
 const announced = new Set<string>();
@@ -275,7 +248,7 @@ function publish(entry: store.OnlineEntry) {
 	const ok = store.publishOnline(entry);
 	if (ok && !announced.has(entry.id)) {
 		announced.add(entry.id);
-		print(`[PrivateServers] online logged: ${entry.name} (${entry.players} speler(s))`);
+		print(`[PrivateServers] online logged: ${entry.name} (${entry.players} player(s))`);
 	}
 }
 
@@ -323,7 +296,7 @@ function startHeartbeat() {
 
 function startStudioSimulation() {
 	if (!RunService.IsStudio() || !STUDIO_SIMULATE_ONLINE) return;
-	warn("[PrivateServers] Studio-simulatie aan: servers van spelers in deze sessie tellen als online.");
+	warn("[PrivateServers] Studio-simulation on: servers of players in this session count as online.");
 
 	const startedAt = os.time();
 	task.spawn(() => {

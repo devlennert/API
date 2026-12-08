@@ -6,7 +6,7 @@ import {
 	OwnedServerInfo,
 	PRIVATE_SERVER_PRICE,
 } from "shared/module";
-import { getMyServers, getOnlineServers, joinServer } from "../remotes";
+import { Functions } from "../remotes";
 import { Note, PhoneButton, ScrollList, ServerRow, Title } from "./components";
 import { theme } from "./theme";
 
@@ -18,14 +18,14 @@ interface NavProps {
 
 //  hooks 
 
-function useRemoteList<T>(getRemote: () => RemoteFunction | undefined, pollSeconds?: number, refreshKey = 0) {
+function useRemoteList<T>(fetch: () => Promise<T[] | undefined>, pollSeconds?: number, refreshKey = 0) {
 	const [items, setItems] = useState<T[] | undefined>(undefined);
 
 	useEffect(() => {
 		let alive = true;
 		const load = () => {
 			task.spawn(() => {
-				const [ok, result] = pcall(() => getRemote()?.InvokeServer() as T[] | undefined);
+				const [ok, result] = fetch().await();
 				if (alive && ok && result !== undefined) setItems(result as T[]);
 			});
 		};
@@ -51,7 +51,7 @@ function useJoin() {
 	const join = (id: string) => {
 		setStatus("Joining...");
 		task.spawn(() => {
-			const [ok, result] = pcall(() => joinServer()?.InvokeServer(id) as JoinResult | undefined);
+			const [ok, result] = Functions.joinServer.invoke(id).await();
 			const res = ok ? (result as JoinResult | undefined) : undefined;
 			if (res === undefined) {
 				setStatus("Server not available");
@@ -84,7 +84,7 @@ export function MenuScreen({ go }: NavProps) {
 // Online Servers
 
 export function OnlineScreen({ go }: NavProps) {
-	const servers = useRemoteList<OnlineServerInfo>(getOnlineServers, 6);
+	const servers = useRemoteList<OnlineServerInfo>(() => Functions.getOnlineServers.invoke(), 6);
 	const [filter, setFilter] = useState("");
 	const [status, join] = useJoin();
 
@@ -154,7 +154,7 @@ export function OnlineScreen({ go }: NavProps) {
 // My servers
 
 export function MyServersScreen({ go, refreshKey }: NavProps & { refreshKey: number }) {
-	const owned = useRemoteList<OwnedServerInfo>(getMyServers, undefined, refreshKey);
+	const owned = useRemoteList<OwnedServerInfo>(() => Functions.getMyServers.invoke(), undefined, refreshKey);
 	const [status, join] = useJoin();
 	const atLimit = (owned?.size() ?? 0) >= MAX_OWNED_SERVERS;
 
